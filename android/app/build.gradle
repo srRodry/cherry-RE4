@@ -509,15 +509,15 @@ apply from: 's1.gradle'   // 297 S1: the Switch 1 engine (Peanuts Native 0.1.11-
 //   assets/pack/version.txt  the two zips' digest: PackNative unpacks them again only when it changes
 if (nxPackEngine == 'native') {
     def stageProp = providers.gradleProperty('nxPackStage').orElse(providers.environmentVariable('NX_PACK_STAGE')).getOrNull()
-    if (!stageProp) throw new GradleException('The APK carries the on-device packer: pass -PnxPackStage=<android/ondevice/build.sh work dir>/stage (or set NX_PACK_STAGE); -PnxPackEngine=fake builds a simulated one instead')
+    if (!stageProp) throw new GradleException('The APK carries the on-device packer: pass -PnxPackStage=<android/ondevice/build_cherry.sh work dir>/stage (or set NX_PACK_STAGE); -PnxPackEngine=fake builds a simulated one instead')
     def stage = file(stageProp)
     def nxPack = layout.buildDirectory.dir('nxpack')
     def need = ['lib/libpython3.14.so', 'lib/libnxpack.so', 'lib/libzbicdec.so', 'lib/libcra.so', 'lib/libdmsh_xlate.so', 'lib/libSPIRV-Tools-shared.so', 'python/lib/python3.14/os.py']
-    // 297 S1: the Switch 1 engine's packer side (work/v0270/s1stage.py from source/s1): its translator, the SPIR-V post-passes, the rewriter's spin search, the Oodle
+    // 297 S1: the Switch 1 engine's packer side (android/ondevice/build_cherry.sh from source/s1): its translator, the SPIR-V post-passes, the rewriter's spin search, the Oodle
     // decoder, the split's worker and its modules, lz4.frame. libzbicdec, libcra and libSPIRV-Tools-shared are shared: the same sources in both trees
     need += ['lib/libdmsh_xlate_s1.so', 'lib/libdmsh_spvn.so', 'lib/libdmsh_rwspin.so', 'lib/libunoodle.so', 'python/bin/nxpack_worker', 'python/lib/python3.14/site-packages/lz4/frame/__init__.py',
              'python/lib/python3.14/lib-dynload/_nxyaz0.cpython-314-aarch64-linux-android.so', 'python/lib/python3.14/lib-dynload/_nxaes.cpython-314-aarch64-linux-android.so']
-    need.each { if (!new File(stage, it).isFile()) throw new GradleException("$stage has no $it: run android/ondevice/build.sh <work dir> (it makes <work dir>/stage)") }
+    need.each { if (!new File(stage, it).isFile()) throw new GradleException("$stage has no $it: run bash android/ondevice/build_cherry.sh <work dir> (it makes the combined <work dir>/stage)") }
     // The stage's translator must be built from this tree: vk_android_build.py check_translator refuses any other on the phone, so an APK with a stale one fails
     // every Prepare at the shaders step (2026-11-10: a stage made before a translator change). xlate_tree.py --check-lib reads the digests the library embeds
     // (it is arm64 Android code: it does not run here); it runs at every build, as the stage can be rebuilt between two builds
@@ -533,7 +533,7 @@ if (nxPackEngine == 'native') {
             // 297 S1: and the Switch 1 translator from source/s1
             def p1 = new ProcessBuilder('python3', new File(repo, 's1/dm/gfx/tools/xlate_tree.py').path, '--check-lib', new File(stage, 'lib/libdmsh_xlate_s1.so').path).redirectErrorStream(true).start()
             def out1 = p1.inputStream.text.trim()
-            if (p1.waitFor() != 0) throw new GradleException("libdmsh_xlate_s1.so was not built from source/s1 (work/v0270/s1stage.py xlate):\n$out1")
+            if (p1.waitFor() != 0) throw new GradleException("libdmsh_xlate_s1.so was not built from source/s1 (android/ondevice/build_cherry.sh):\n$out1")
             logger.lifecycle("S1: " + out1)
         }
     }

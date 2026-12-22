@@ -54,8 +54,8 @@ jobs:
           cd ../../..
           python3 dm/tools/tests/test_vka_virtual_range.py
       - name: Build real on-device packer
-        run: zsh android/ondevice/build.sh "$RUNNER_TEMP/re4-pack" all
-      - name: Build RE4-only standard APK
+        run: bash android/ondevice/build_cherry.sh "$RUNNER_TEMP/re4-pack"
+      - name: Build standard APK with the RE4 Switch 2 profile
         working-directory: android/app
         shell: bash
         run: |
@@ -105,5 +105,5 @@ jobs:
           sha256sum -c SHA256SUMS.txt
           gh release create v1.2.1-re4-preview --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
             --prerelease --title "Cherry RE4 1.2.1 Preview (353)" \
-            --notes "Experimental RE4-only APK, installable beside Cherry Native (different package and debug signer). No game data is included. Changes: Strong memory pressure, prewarm threshold, virtual buffer range handling. CPU regression suite and APK signature checked in CI; GPU/gameplay, unaligned sparse granules, audio and decoder behavior still need phone validation. Do not uninstall the existing app; keep your saves." \
+            --notes "Experimental APK with RE4 as its only Switch 2 profile (the bundled Switch 1 engine is retained), installable beside Cherry Native (different package and debug signer). No game data is included. Changes: Strong memory pressure, prewarm threshold, virtual buffer range handling. CPU regression suite and APK signature checked in CI; GPU/gameplay, unaligned sparse granules, audio and decoder behavior still need phone validation. Do not uninstall the existing app; keep your saves." \
             Cherry-RE4-1.2.1-preview-353.apk SHA256SUMS.txt
