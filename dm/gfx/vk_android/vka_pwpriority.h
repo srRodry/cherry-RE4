@@ -13,6 +13,12 @@ static inline uint64_t vka_pw_min_sessions(uint32_t max_sessions, int pct) {
     return sessions ? sessions : 1;
 }
 
+// Strong requires the requested share rounded up; floor rounding selected every once-used recipe in a short run history (40% of 3 became 1).
+static inline uint64_t vka_pw_min_sessions_strong(uint32_t max_sessions, int pct) {
+    uint64_t sessions = pct > 0 ? ((uint64_t)max_sessions * pct + 99) / 100 : 0;
+    return sessions ? sessions : 1;
+}
+
 // cost NULL: never made on this device (a fresh install's seed and starter keys, another driver's list), so its first use would be a full compile, not a
 // pipeline cache hit: it is made ahead once, and from then on its cost entry (sessions 0 until gameplay asks for it) decides
 static inline int vka_pw_saver_keep(int saver, const pw_cost *cost, uint64_t min_sessions, uint32_t min_ms, int heavy, int required) {

@@ -175,6 +175,9 @@ static void test_saver_priority(void) {
     CHECK(!vka_pw_saver_keep(1, &slow0, sessions, 50, 0, 0), "a slow recipe never requested waits too: its next build is a cache hit");
     CHECK(vka_pw_saver_keep(0, NULL, sessions, 50, 0, 0) && vka_pw_saver_keep(0, &cheap, sessions, 50, 0, 0), "saver off admits every recipe");
     CHECK(vka_pw_min_sessions(UINT32_MAX, 100) == UINT32_MAX, "the percentage multiplication does not wrap");
+    CHECK(vka_pw_min_sessions_strong(3, 40) == 2 && vka_pw_min_sessions_strong(4, 40) == 2 &&
+          vka_pw_min_sessions_strong(1, 40) == 1 && vka_pw_min_sessions_strong(0, 40) == 1 &&
+          vka_pw_min_sessions_strong(UINT32_MAX, 100) == UINT32_MAX, "Strong rounds up its session threshold without overflow");
 }
 
 int main(void) {

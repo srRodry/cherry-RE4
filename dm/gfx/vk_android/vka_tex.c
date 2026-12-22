@@ -2567,7 +2567,7 @@ int vka_load_staging(void) {
                                     until, until == UINT64_MAX ? 0 : now_ns());
 }
 static vktl_load g_img_load;   // a loading screen (vktl_load_update), as of the last limit update
-static int g_img_pinned;    // DM_VK_IMG_LIMIT_MB is set: the pinned limit replaces the policy's rule, its working set and its guard (vktl_ws_active)
+static int g_img_pinned;    // Only a fixed limit outside Strong replaces the policy's rule, working set and guard (vktl_ws_active)
 // The texture cache's switches (vka_texlimit.h): DM_VK_IMG_RESERVE_MB picks the RAM reserve's rule, DM_VK_IMG_PSI the pressure policy, and the three marks its thresholds
 static vktl_cfg img_cfg(void) {
     vktl_cfg c = vktl_cfg_default();
@@ -3055,11 +3055,12 @@ uint64_t vka_mem_total(void) {
 }
 static void img_limit_update(uint64_t cur_frame, vktl_cfg cfg) {   // caller holds g_tmu
     int env = VKA_ENV("DM_VK_IMG_LIMIT_MB", 0);
-    g_img_pinned = env > 0;
+    int pinned = vklr_pinned(cfg.saver, env);
+    g_img_pinned = pinned;
     // DM_VK_IMG_UPDATE_MS=<ms> (live, default 0 = off): also measured again once that much time went by, whatever the frame count (60 frames at 9 fps are 6.6 s, in which a
     // scene that makes 170 MiB of images a second ran MemAvailable down before the limit and the GPU-written gate saw it)
     static uint64_t lim_ns, saver_log_ns;
-    int ums = VKA_ENV("DM_VK_IMG_UPDATE_MS", 0), saver = cfg.saver > 0;
+    int ums = VKA_ENV("DM_VK_IMG_UPDATE_MS", vklr_update_ms(cfg.saver)), saver = cfg.saver > 0;
     uint64_t tnow = ums > 0 || saver ? now_ns() : 0;
     int saver_log_due = saver && (!saver_log_ns || tnow - saver_log_ns >= 30000000000ull);
     if (g_img_lim && !saver_log_due && saver == (g_img_saver.cap != 0) && cur_frame < g_lim_frame + (g_psi.pressed || g_img_load.frame ? 15 : 60)
@@ -3078,7 +3079,7 @@ static void img_limit_update(uint64_t cur_frame, vktl_cfg cfg) {   // caller hol
             gpu_source = ok ? "KGSL" : "last KGSL sample";
         }
     }
-    if (env <= 0) {
+    if (!pinned) {
         int fd = open("/proc/meminfo", O_RDONLY | O_CLOEXEC);
         if (fd >= 0) { char buf[2048]; ssize_t n = read(fd, buf, sizeof buf - 1); close(fd);
                        if (n > 0) { buf[n] = 0; in.mem_total = meminfo_kb(buf, "MemTotal:") << 10; in.mem_avail = meminfo_kb(buf, "MemAvailable:") << 10; } }
@@ -3086,7 +3087,7 @@ static void img_limit_update(uint64_t cur_frame, vktl_cfg cfg) {   // caller hol
         // Memory pressure (vktl_pressure_limit): /proc/pressure/memory, read before the limit so the reserve rule and the pressure term decide on the same state
         if (cfg.psi) psi_read(&in.psi_some10, NULL);
     }
-    if (env <= 0 || (saver && !gpu_source)) {
+    if (!pinned || (saver && !gpu_source)) {
         uint32_t heap = V.local_type < V.memp.memoryTypeCount ? V.memp.memoryTypes[V.local_type].heapIndex : 0;
         if (heap < V.memp.memoryHeapCount) in.heap_size = V.memp.memoryHeaps[heap].size;
         static PFN_vkGetPhysicalDeviceMemoryProperties2 gmp2;
@@ -3102,33 +3103,34 @@ static void img_limit_update(uint64_t cur_frame, vktl_cfg cfg) {   // caller hol
             }
         }
     }
-    if (env <= 0 || saver) in.ws_bytes = img_ws_bytes(cur_frame);
-    int loaded = g_img_load.on, load = vktl_load_update(&g_img_load, env <= 0 && saver && VKA_ENV("DM_VK_IMG_LOAD_DROP", 1), cur_frame, imgs, in.ws_bytes, g_img_made_b);
+    if (!pinned || saver) in.ws_bytes = img_ws_bytes(cur_frame);
+    int loaded = g_img_load.on, load = vktl_load_update(&g_img_load, !pinned && saver && VKA_ENV("DM_VK_IMG_LOAD_DROP", 1), cur_frame, imgs, in.ws_bytes, g_img_made_b);
     stage_update(&g_img_load, g_img_made_b, saver ? tnow : now_ns());
     int tight = vklr_tight(cfg.saver, g_img_tight, in.mem_avail);
     if (tight != g_img_tight) {
         static _Atomic int nt; g_img_tight = tight;
         if (atomic_fetch_add(&nt, 1) < 32) VLOGQ(tex, "image cache: RAM saver Strong %s (MemAvailable %.0f MiB, images %.0f MiB, working set %.0f MiB)", tight ? "out of RAM: only what the last frames drew stays" : "has RAM again", in.mem_avail / 1048576.0, imgs / 1048576.0, in.ws_bytes / 1048576.0);
     }
-    if (env <= 0) {
+    if (!pinned) {
         keep_frames = vktl_load_keep_frames(&g_img_load, cur_frame, img_keep_frames_env());
         in.recent_bytes = img_used_bytes(cur_frame, (uint64_t)keep_frames);
     }
-    if (env > 0) g_psi.pressed = 0;   // (DM_VK_IMG_LIMIT_MB replaces the limit: pressure is not measured, so its state must not stay pressed: 15-frame updates, no margin)
-    int was = g_psi.pressed, pressed = env <= 0 ? vktl_psi_update(&g_psi, &cfg, in.psi_some10, in.mem_total, in.mem_avail) : 0;
+    if (pinned) g_psi.pressed = 0;   // (DM_VK_IMG_LIMIT_MB replaces the limit: pressure is not measured, so its state must not stay pressed: 15-frame updates, no margin)
+    int was = g_psi.pressed, pressed = !pinned ? vktl_psi_update(&g_psi, &cfg, in.psi_some10, in.mem_total, in.mem_avail) : 0;
     vka_scratch_pressure(vklr_strong(cfg.saver) && pressed);
-    uint64_t lim = env > 0 ? (uint64_t)env << 20 : vktl_limit(&in, &cfg, pressed), old = g_img_lim;
+    uint64_t lim = pinned ? (uint64_t)env << 20 : vktl_limit(&in, &cfg, pressed), old = g_img_lim;
+    if (env > 0 && !pinned) lim = vklr_ceiling(lim, (uint64_t)env << 20);
     // DM_VK_IMG_HOLD=1 (live, default 0 = off): while MemAvailable is under the reserve the limit does not rise above the last one (never under the working set). Under the
     // reserve the limit is the cache's own bytes (less half the shortfall with DM_VK_IMG_DEFICIT=1), so a cache that grew by a scene's load grew its limit with it: Ocarina of
     // Time at Lon Lon Ranch on an Odin 2 made 1 GiB of images in 10 s, the limit went 988 -> 1418 MiB with images at 1675 and a working set of 716, 72 MiB was evicted, and lmkd ended the game
-    if (env <= 0 && VKA_ENV("DM_VK_IMG_HOLD", 0) && g_img_base_lim && in.mem_avail && in.mem_avail < vktl_reserve(in.mem_total, &cfg, pressed) && lim > g_img_base_lim) {
+    if (!pinned && VKA_ENV("DM_VK_IMG_HOLD", 0) && g_img_base_lim && in.mem_avail && in.mem_avail < vktl_reserve(in.mem_total, &cfg, pressed) && lim > g_img_base_lim) {
         uint64_t held = g_img_base_lim > in.ws_bytes ? g_img_base_lim : in.ws_bytes;
         if (held < lim) lim = held;
     }
     // The profile's low-RAM ceiling (low_ram_img_cache_max_mb, vka_lowram.h): on top of the measured limit, which still acts below it; DM_VK_IMG_LIMIT_MB replaces both
     uint64_t measured = lim, ceil_mb = env <= 0 && DM_GAME_LOW_RAM_IMG_CACHE_MAX_MB && vka_low_ram() ? DM_GAME_LOW_RAM_IMG_CACHE_MAX_MB : 0;
     lim = g_img_base_lim = vklr_ceiling(lim, ceil_mb << 20);
-    g_img_keep = env <= 0 ? vktl_keep_set(&in, &cfg) : 0;
+    g_img_keep = !pinned ? vktl_keep_set(&in, &cfg) : 0;
     if (load && vktl_keep_bytes(g_img_keep) < lim) lim = g_img_base_lim = vktl_keep_bytes(g_img_keep);
     if (load != loaded) {
         static _Atomic int n; static uint64_t eb;
@@ -3170,7 +3172,7 @@ static void img_limit_update(uint64_t cur_frame, vktl_cfg cfg) {   // caller hol
     // pressure term off there is no such state, so the gate stays shut, as the build before this rule had it
     // DM_VK_IMG_GPU_AVAIL_MB=<MiB> (live, default 0 = off): MemAvailable under that many MiB opens the gate as well (vktl_gpu_gate)
     int ga = VKA_ENV("DM_VK_IMG_GPU_AVAIL_MB", 0), gate_was = g_psi_shrink;
-    g_psi_shrink = env <= 0 && vktl_gpu_gate(&cfg, pressed, in.psi_some10, in.mem_avail, ga > 0 ? (uint64_t)ga << 20 : 0);
+    g_psi_shrink = !pinned && vktl_gpu_gate(&cfg, pressed, in.psi_some10, in.mem_avail, ga > 0 ? (uint64_t)ga << 20 : 0);
     if (g_psi_shrink != gate_was) {
         static _Atomic int ngt;
         if (atomic_fetch_add(&ngt, 1) < 512) VLOGQ(tex, "image cache: GPU-written images %s (MemAvailable %.0f MiB, DM_VK_IMG_GPU_AVAIL_MB %d, PSI some avg10 %.1f %%, %llu GPU-written evicted so far)",
@@ -3187,7 +3189,7 @@ static void img_limit_update(uint64_t cur_frame, vktl_cfg cfg) {   // caller hol
     uint64_t d = lim > old ? lim - old : old - lim;
     static _Atomic int nl;
     if ((!old || d >= 512 * VKTL_MIB) && atomic_fetch_add(&nl, 1) < 16) {
-        if (env > 0) VLOG("image cache limit %llu MiB (DM_VK_IMG_LIMIT_MB; images %.0f MiB)", (unsigned long long)(lim >> 20), imgs / 1048576.0);
+        if (env > 0) VLOG("image cache limit %llu MiB (DM_VK_IMG_LIMIT_MB%s; images %.0f MiB)", (unsigned long long)(lim >> 20), pinned ? "" : " ceiling; Strong pressure active", imgs / 1048576.0);
         else if (lim == g_img_base_lim && lim < measured) VLOGQ(tex, "image cache limit %llu MiB: the profile's ceiling on a low-RAM device (low_ram_img_cache_max_mb; measured %llu MiB): images %.0f MiB, MemTotal %.0f MiB, MemAvailable %.0f MiB",
                                       (unsigned long long)(lim >> 20), (unsigned long long)(measured >> 20), imgs / 1048576.0, in.mem_total / 1048576.0, in.mem_avail / 1048576.0);
         else VLOGQ(tex, "image cache limit %llu MiB: images %.0f MiB, MemTotal %.0f MiB, MemAvailable %.0f MiB (reserve %.0f), image heap %.0f MiB, budget %.0f MiB, usage %.0f MiB%s",

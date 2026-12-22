@@ -10,6 +10,8 @@ static int fails;
 #define GIB (1024 * MIB)
 
 static void strong_checks(void) {   // RAM saver: Strong is the level alone (DM_VK_RAM_SAVER=2); 1 and 0 keep what they had
+    CHECK(vklr_pinned(0, 2048) && vklr_pinned(1, 2048) && !vklr_pinned(2, 2048) && !vklr_pinned(2, 0), "Strong manual limit is a ceiling, never disables pressure");
+    CHECK(vklr_update_ms(0) == 0 && vklr_update_ms(1) == 0 && vklr_update_ms(2) == 500, "Strong samples memory independently of slow frame cadence");
     CHECK(!vklr_strong(0) && !vklr_strong(1) && vklr_strong(2) && vklr_strong(3), "Strong is level 2 or more");
     CHECK(vklr_keep_frames(1, 0, 300) == 300 && vklr_keep_frames(2, 0, 300) == VKLR_STRONG_KEEP_FRAMES && vklr_keep_frames(2, 0, 30) == 30 && vklr_keep_frames(2, 1, 300) == VKLR_STRONG_TIGHT_FRAMES && vklr_tight(2, 0, 300 * VKTL_MIB) && vklr_tight(2, 1, 600 * VKTL_MIB) && !vklr_tight(2, 0, 600 * VKTL_MIB) && !vklr_tight(1, 0, 1) && !vklr_tight(2, 0, 0), "Strong: a shorter keep window, never a longer one");
     CHECK(vklr_keep_window(NAN, 2, 0, 300) == VKLR_STRONG_KEEP_FRAMES && vklr_keep_window(NAN, 2, 1, 300) == VKLR_STRONG_TIGHT_FRAMES && vklr_keep_window(NAN, 1, 1, 300) == 300 &&

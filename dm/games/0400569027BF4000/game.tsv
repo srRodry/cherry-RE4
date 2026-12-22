@@ -27,6 +27,8 @@ mem_reserve	0x140000000
 mem_alias	0x118000000
 mem_stack	0x10000000
 app_pool	0x240000000
+# Android: conservative measured-cache ceiling for the <=12 GiB class after repeated low-memory kills (see README).
+low_ram_img_cache_max_mb	1024
 # the NPDM declares 20 MB of system resource, so virtual address memory is on
 sys_resource	0x1400000
 
