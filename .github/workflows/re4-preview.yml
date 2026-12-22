@@ -1,0 +1,109 @@
+# Builds the isolated Android RE4 preview with the real on-device packer.
+# The fork must have Actions enabled. The existing installation's signing key is not used.
+name: RE4 Android preview 353
+on:
+  push:
+    branches: [research/re4-1.2.1-preview]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: re4-preview-353
+  cancel-in-progress: false
+
+jobs:
+  apk:
+    runs-on: macos-15
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1
+        with:
+          dotnet-version: '10.0.x'
+      - name: Android SDK and build prerequisites
+        shell: bash
+        run: |
+          set -euo pipefail
+          export ANDROID_HOME="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-$HOME/Library/Android/sdk}}"
+          SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          if [[ ! -x "$SDKMANAGER" ]]; then SDKMANAGER="$(command -v sdkmanager)"; fi
+          if [[ ! -x "$SDKMANAGER" ]]; then echo "::error::Android SDK manager missing"; exit 1; fi
+          (set +o pipefail; yes | "$SDKMANAGER" --licenses >/dev/null)
+          "$SDKMANAGER" --install "platforms;android-36" "build-tools;36.0.0" "ndk;28.2.13676358" "cmake;3.22.1"
+          echo "ANDROID_HOME=$ANDROID_HOME" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/28.2.13676358" >> "$GITHUB_ENV"
+          echo "$ANDROID_HOME/cmake/3.22.1/bin" >> "$GITHUB_PATH"
+          command -v ninja >/dev/null || brew install ninja
+      - name: CPU regression tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd dm/host/tests
+          for t in t_android_lowram t_android_texlimit t_android_pwlist; do
+            cc -std=c11 -O2 "$t.c" -lm -o "$RUNNER_TEMP/$t"
+            "$RUNNER_TEMP/$t"
+          done
+          cd ../../..
+          python3 dm/tools/tests/test_vka_virtual_range.py
+      - name: Build real on-device packer
+        run: zsh android/ondevice/build.sh "$RUNNER_TEMP/re4-pack" all
+      - name: Build RE4-only standard APK
+        working-directory: android/app
+        shell: bash
+        run: |
+          set -euo pipefail
+          chmod +x gradlew
+          ./gradlew --no-daemon -PnxGames=0400569027BF4000 -PnxFlavor=standard \
+            -PnxApp=re4preview '-PnxLabel=Cherry RE4 Preview' \
+            -PnxVersion=1.2.1-preview -PnxVersionCode=353 -PnxReleaseKind=preview \
+            -PnxPackStage="$RUNNER_TEMP/re4-pack/stage" apk
+      - name: Verify APK identity and signature
+        shell: bash
+        run: |
+          set -euo pipefail
+          APK=android/app/out/cherry-native-1.2.1-preview-standard.apk
+          test -s "$APK"
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose "$APK"
+          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "$APK" > "$RUNNER_TEMP/re4-badging.txt"
+          grep -F "package: name='dev.nxnative.android.re4preview' versionCode='353' versionName='1.2.1-preview'" "$RUNNER_TEMP/re4-badging.txt"
+          mkdir -p release
+          cp "$APK" release/Cherry-RE4-1.2.1-preview-353.apk
+          cd release
+          shasum -a 256 Cherry-RE4-1.2.1-preview-353.apk > SHA256SUMS.txt
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: Cherry-RE4-1.2.1-preview-353
+          path: release/*
+          if-no-files-found: error
+
+  publish:
+    needs: apk
+    if: github.repository == 'srRodry/cherry-RE4' && github.ref == 'refs/heads/research/re4-1.2.1-preview'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0
+        with:
+          name: Cherry-RE4-1.2.1-preview-353
+          path: release
+      - name: Publish verified preview assets
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          cd release
+          sha256sum -c SHA256SUMS.txt
+          gh release create v1.2.1-re4-preview --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --prerelease --title "Cherry RE4 1.2.1 Preview (353)" \
+            --notes "Experimental RE4-only APK, installable beside Cherry Native (different package and debug signer). No game data is included. Changes: Strong memory pressure, prewarm threshold, virtual buffer range handling. CPU regression suite and APK signature checked in CI; GPU/gameplay, unaligned sparse granules, audio and decoder behavior still need phone validation. Do not uninstall the existing app; keep your saves." \
+            Cherry-RE4-1.2.1-preview-353.apk SHA256SUMS.txt
