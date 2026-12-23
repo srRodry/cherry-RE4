@@ -2017,7 +2017,9 @@ static int pw_order(int saver) {
     if (saver) {
         for (size_t i = 0; i < g_pw_setcap; i++)
             if (g_pw_set[i].cost.sessions > max_sessions) max_sessions = g_pw_set[i].cost.sessions;
-        min_sessions = vka_pw_min_sessions(max_sessions, VKA_ENV("DM_VK_RAM_SAVER_PREWARM_PCT", vklr_prewarm_pct(VKA_ENV("DM_VK_RAM_SAVER", 0))));
+        int level = VKA_ENV("DM_VK_RAM_SAVER", 0);
+        int pct = VKA_ENV("DM_VK_RAM_SAVER_PREWARM_PCT", vklr_prewarm_pct(level));
+        min_sessions = vklr_strong(level) ? vka_pw_min_sessions_strong(max_sessions, pct) : vka_pw_min_sessions(max_sessions, pct);
         int ms = VKA_ENV("DM_VK_RAM_SAVER_PREWARM_MS", 50);
         min_ms = ms > 0 ? (uint32_t)ms : 0;
     }

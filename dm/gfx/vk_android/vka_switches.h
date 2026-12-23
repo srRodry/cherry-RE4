@@ -250,7 +250,7 @@
     X(DM_VK_IMG_GPU_REDRAWN,     1, live, tex, "", 0, "=0: under memory pressure any GPU-written image unused 120 frames may go, also one drawn once (its content is lost: Ocarina's plaid floor); default 1: only one the game draws again before reading") \
     X(DM_VK_IMG_HOLD,            0, live, tex, "", 0, "1: while MemAvailable is under the reserve the texture cache's limit does not rise above the last one") \
     X(DM_VK_IMG_KEEP_FRAMES,     VKS_AT_USE, live, tex, "", 0, "=<frames>: while the file-backed pools' deficit gives memory back, every image used in the last that many frames stays (default 300)") \
-    X(DM_VK_IMG_LIMIT_MB,        0, live, tex, "", 0, "=<MiB>: the texture cache's limit instead of the measured one and of the profile's low_ram_img_cache_max_mb...") \
+    X(DM_VK_IMG_LIMIT_MB,        0, live, tex, "", 0, "=<MiB>: the texture cache's fixed limit, or an upper ceiling under Strong RAM saver, replacing the profile ceiling") \
     X(DM_VK_IMG_PARK_DRAWN_ONCE, 1, live, tex, "", 0, "=0: a parked GPU-written image the game read long after drawing it expires after DM_VK_IMG_PARK frames like the others (its content is lost: Ocarina's plaid floor); default 1: it stays until a new image is made over its storage or its pool goes") \
     X(DM_VK_IMG_PARK_ONCE_MB,    16, live, tex, "", 0, "=<MiB> (default 16, capped at 4 on Strong, 0 = off): with DM_VK_IMG_PARK_DRAWN_ONCE, parked GPU-written images of at most 1 MiB drawn in one or two frames and not read since stay too, up to that many MiB (Ocarina's far terrain maps: the road at Lon Lon Ranch streaky)") \
     X(DM_VK_IMG_PARK,            0, live, tex, "", 0, "=<frames>: an image whose last texture object was finalized waits that many frames and a new texture object of the same storage and shape takes it again") \
@@ -262,8 +262,8 @@
     X(DM_VK_IMG_RETYPE,          1, live, tex, "", 0, "0: a compute shader's float storage images bound to integer textures (an R32_UINT view of an RGB9E5 target)...") \
     X(DM_VK_IMG_SAMP_MEMO,       0, restart, tex, "", 0, "Reuse combined sampled image and sampler descriptors during recording.") \
     X(DM_VK_IMG_SPV,             VKS_AT_USE, env, host, "", 0, "(read outside vk_android) =<file>:<binding>[,…]: SPIR-V modules and the set 0 binding of a float storage image in each that...") \
-    X(DM_VK_IMG_SUPERSEDE,       0, live, tex, "", 0, "1 (default with RAM saver): a GPU-written image goes once the GPU drew over its storage after its last use. 0: kept") \
-    X(DM_VK_IMG_UPDATE_MS,       0, live, tex, "", 0, "=<ms>: the texture cache limit is measured again once that much time went by, not only every 60 frames") \
+    X(DM_VK_IMG_SUPERSEDE,       VKS_AT_USE, live, tex, "", 0, "1 (default with RAM saver): a GPU-written image goes once the GPU drew over its storage after its last use. 0: kept") \
+    X(DM_VK_IMG_UPDATE_MS,       VKS_AT_USE, live, tex, "", 0, "=<ms>: the texture cache limit is measured again after that time, not only every 60 frames (Strong default 500 ms; other levels 0)") \
     X(DM_VK_IMG_UPGRADE,         1, live, tex, "", 0, "0: a texture bound as a shader image without NVN's IMAGE flag is no longer remade with storage use, and an...") \
     X(DM_VK_IMG_WATCH,           VKS_AT_USE, live, tex, "", 1, "=<serial>[,...]: logs where those images are written each frame (img watch lines)") \
     X(DM_VK_IMG_WATCH_LINES,     400, live, tex, "", 1, "=<n> (default 400): with DM_VK_IMG_WATCH, the most lines") \
@@ -368,6 +368,7 @@
     X(DM_VK_SPARSE_GW,          1, restart, tex, "", 0, "0: the GPU's landed writes into memory behind sparse pools do not mark their textures for re-upload") \
     X(DM_VK_BARY_FLATTEN,       1, restart, shader, "", 0, "0: pixel shaders that read per-vertex inputs run as built on a device without fragment shader barycentrics") \
     X(DM_VK_DEPTH_EQ_RELAX,      1, live, draw, "", 0, "0: depth EQUAL tests as the game asks (1: drawn as LEQUAL / GEQUAL in the direction of the last depth write into that depth image, reversed Z when none seen; 2: always LEQUAL; 3: always GEQUAL)") \
+    X(DM_VK_VWIN,                1, restart, mem, "", 0, "0: disable sparse buffer windows over virtual pools; 1: use windows when supported") \
     X(DM_VK_VWIN_TYPE,           0, restart, mem, "", 0, "1: NVN physical pools in the memory type sparse buffers take (virtual pool windows bind them: buffers across two physical pools reach the GPU, its writes kept); 0: guest memory type") \
     X(DM_VK_PLACE_PART_MB,       VKS_AT_USE, restart, mem, "", 0, "=<MB>: memory pools of at least this size are placed by parts of DM_VK_PLACE_GRANULE_MB instead of whole...") \
     X(DM_VK_PLACE_SHADER_POOLS,  VKS_AT_USE, restart, host, "", 0, "(read outside vk_android) 1: NVN SHADER_CODE memory pools are placed for their address and buffer objects over them again, as before;...") \
@@ -440,7 +441,7 @@
     X(DM_VK_RAM_SAVER_KEEP_FRAMES, VKS_AT_USE, live, mem, "", 0, "=<frames>: RAM saver protects images used within this window. Default 300, minimum 9.") \
     X(DM_VK_PREWARM_PICK,        1, restart, pso, "", 0, "0 / 1: the prewarm pick (recipes by sessions, build time, heavy shaders); 0 prewarms every recipe. Default 1.") \
     X(DM_VK_RAM_SAVER_PREWARM_MS, 50, restart, pso, "", 0, "=<ms>: the prewarm pick (DM_VK_PREWARM_PICK) takes recipes whose measured peak build time reaches this threshold.") \
-    X(DM_VK_RAM_SAVER_PREWARM_PCT, 12, restart, pso, "", 0, "=<percent>: the prewarm pick (DM_VK_PREWARM_PICK) takes recipes used in at least this share of the highest session count, rounded down to a minimum of one session.") \
+    X(DM_VK_RAM_SAVER_PREWARM_PCT, VKS_AT_USE, restart, pso, "", 0, "=<percent>: the prewarm pick (DM_VK_PREWARM_PICK) takes recipes used in at least this share of the highest session count, rounded down (Strong rounds up), minimum one session.") \
     X(DM_VK_RANGE_WATCH,         VKS_AT_USE, live, draw, "", 0, "=<hex addr>[+<hex bytes>]: finds who writes those guest bytes whatever the path (a storage binding, a store...") \
     X(DM_VK_RANGE_WATCH_FRAMES,  3, live, draw, "", 0, "=<n>: with DM_VK_RANGE_WATCH, how many frames are followed (default 3); each step costs a copy and a barrier") \
     X(DM_VK_RANGE_WATCH_FROM,    0, live, draw, "", 0, "=<frame>: with DM_VK_RANGE_WATCH, the first frame followed (default 0)") \

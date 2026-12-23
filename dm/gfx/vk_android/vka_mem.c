@@ -1472,11 +1472,18 @@ void vka_mem_describe(uint64_t addr, char *out, size_t n) {
         o += (size_t)snprintf(out + o, n - o, "%s[%#lx-%#lx refs %d mem %#llx] ", k == i ? "*" : "", (unsigned long)g_sg[k].lo, (unsigned long)g_sg[k].hi, g_sg[k].refs, (unsigned long long)(uintptr_t)g_sg[k].mem);
     pthread_rwlock_unlock(&g_rw);
 }
+uint64_t nvn_sparse_run(uint64_t addr, uint64_t len, uint64_t *physical);
 uint64_t vka_addr_run(uint64_t addr, uint64_t len, VkBuffer *buf, VkDeviceSize *off) {
+    if (!len || len > UINT64_MAX - addr) return 0;
+    uint64_t original = addr, mapped = len;
     seg_view tmp; const seg_view *g = lookup((uintptr_t)addr, &tmp); uint64_t n = 0;
-    if (!g) { uint64_t ph = nvn_sparse_resolve(addr, 1); if (ph && ph != addr && (g = lookup((uintptr_t)ph, &tmp))) addr = ph; }   // 350: a sparse pool's address (vka_addr)
-    if (g) { n = g->hi - addr; if (n > len) n = len; *buf = g->buf; *off = addr - g->lo + g->head; }
-    if (n < len) { VkBuffer wb; VkDeviceSize wo; if (vka_vwin_run(addr, len, &wb, &wo) == len) { *buf = wb; *off = wo; n = len; } }   // 350: a virtual pool range across physical pools (vka_vwin_run)
+    if (!g) {
+        uint64_t ph = 0, run = nvn_sparse_run(addr, len, &ph);
+        if (run && ph && ph != addr && (g = lookup((uintptr_t)ph, &tmp))) { addr = ph; mapped = run; }
+    }
+    if (g) { n = g->hi - addr; if (n > mapped) n = mapped; *buf = g->buf; *off = addr - g->lo + g->head; }
+    // The physical segment may extend beyond the virtual mapping. Window the original range, not the translated address.
+    if (n < len) { VkBuffer wb; VkDeviceSize wo; if (vka_vwin_run(original, len, &wb, &wo) == len) { *buf = wb; *off = wo; n = len; } }
     return n;
 }
 
@@ -1484,10 +1491,15 @@ uint64_t vka_addr_run(uint64_t addr, uint64_t len, VkBuffer *buf, VkDeviceSize *
 // also authorizes a direct load from the original address. Both the mapping and VkBuffer must cover the run.
 extern uint64_t nvn_sparse_buffer_run(uint64_t a, uint64_t n, uint64_t *physical);
 uint64_t vka_buffer_run(uint64_t addr, uint64_t len, VkBuffer *buf, VkDeviceSize *off, uint64_t *physical) {
+    if (!len || len > UINT64_MAX - addr) return 0;
     // Cherry: vka_addr_run itself resolves a sparse pool's address (350), which would report the virtual address as the physical one; the pool's own run goes first
     // (nvn_sparse_buffer_run rejects an address outside the virtual pools cheaply), then the plain lookup and the windows across physical pools
     uint64_t p = addr, ph = 0, n = nvn_sparse_buffer_run(addr, len, &ph);
     if (n && ph) { p = ph; n = vka_addr_run(ph, n, buf, off); }
+    if (n && n < len) {
+        VkBuffer wb; VkDeviceSize wo;
+        if (vka_vwin_run(addr, len, &wb, &wo) == len) { *buf = wb; *off = wo; p = addr; n = len; }
+    }
     if (!n) { p = addr; n = vka_addr_run(addr, len, buf, off); }
     if (physical) *physical = p;
     return n;
@@ -1618,7 +1630,7 @@ static vwin *vw_new(uint64_t lo, uint64_t hi) {
 // [addr, addr + len) of a virtual pool as one range of a sparse buffer (*buf at *off), len bytes of it; 0: not possible (the caller keeps what it had)
 uint64_t vka_vwin_run(uint64_t addr, uint64_t len, VkBuffer *buf, VkDeviceSize *off) {
     static int on = -1; if (on < 0) on = V.sparse_buf && VKA_ENV("DM_VK_VWIN", 1) && vks_timeline();
-    if (!on || !len || vka_hung()) return 0;
+    if (!on || !len || len > UINT64_MAX - addr || addr + len > UINT64_MAX - (VW_GRAN - 1) || vka_hung()) return 0;
     uint64_t ph = 0; if (!nvn_sparse_run(addr, 1, &ph)) return 0;   // not in a virtual pool (or its first byte unmapped): nothing to window
     // The window starts at addr itself, not at its granule: a sparse buffer's offsets only have to follow the memory's (the pools are 2 MiB aligned)
     // 350: the window starts at addr's 64 KiB granule: a virtual pool maps its physical pools at granule offsets, so a piece's memory offset then lies on a granule too

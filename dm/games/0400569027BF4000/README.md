@@ -43,6 +43,12 @@ Measured on the M6 (16 GB), in a 1280x720 window: 60 fps at the title (frame tim
 - It sets the float blend clamp to the largest finite value, which Metal cannot do; no colour target held a non-finite pixel over the opening, so nothing drawn differs (Float blend clamp).
 - 6 of its 7,568 compute shaders run a block with subgroup operations at a loop exit (A loop exit's subgroup block run by the lanes of every iteration together): found by a translator A/B, not by a picture.
 
+## Android 1.2.1 preview (2026-12-22)
+
+Twelve distinct sessions from build 352 on an 11 GiB Android 15 device with Turnip were reviewed. Eight ended with Android low-memory exit reason 3; the policy's estimate reached 8,601 MiB against a 7,103 MiB budget, including 732 MiB of swap. This is not proof of a single leaking allocation. Long frames coincided with major page faults, replay recording and GPU work. The 2 GiB manually pinned image limit bypassed system pressure sampling, so Strong could not enter its short emergency keep window. The preview makes Strong's manual limit a ceiling over the measured rules, samples at 500 ms by default, and sets a 1 GiB profile ceiling on devices of at most 12 GiB where no manual limit is set. This trades possible texture reuploads for earlier reclamation; measure on device. Strong prewarm rounds its session threshold upward (40% of three sessions is two, not one); required, expensive and heavy recipes retain their existing protection.
+
+The logs also show virtual-pool ranges with 4 KiB mappings that do not align to the driver's 64 KiB sparse bind granule, unbound storage buffers, and CPU index copies. Buffer lookup now retains the virtual address and caps physical ranges at the actual mapping boundary before trying a window. This fixes the lost virtual address, not the granularity limit: a mixed 64 KiB granule cannot safely be aliased without a coherent alternative. The unaligned cases remain open. ADPF refusal, a disconnected AAudio stream and one AVC decoder timeout remain open pending device reproduction. No game data or saves are changed.
+
 ## Open
 
 - Gameplay beyond the first minutes of the forest path: the village, combat, the menus in play, sound by ear.

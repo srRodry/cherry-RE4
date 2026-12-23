@@ -31,6 +31,10 @@ static inline int vklr_own_pages(int sw, int saver, uint64_t mem_total) {
 #define VKLR_STRONG_PLACE_PART_MB 64
 #define VKLR_STRONG_PREWARM_PCT 40
 static inline int vklr_strong(int saver) { return saver >= 2; }
+// Strong keeps measured pressure even with a manual image limit: a ceiling, not a fixed target.
+static inline int vklr_pinned(int saver, int mb) { return mb > 0 && !vklr_strong(saver); }
+// At low frame rates, 60 frames may span seconds of allocations. Strong also samples by wall time.
+static inline int vklr_update_ms(int saver) { return vklr_strong(saver) ? 500 : 0; }
 // Strong's area loads (8 GB imitation, 2026-12-11: closed by Android while a load made 470 MiB of render targets in one frame beside the last area's images).
 // A loading screen runs some 240 frames in a few seconds, so the 300-frame keep window held the whole old area and the limit rose to it: the window is
 // VKLR_STRONG_KEEP_FRAMES. And before an image of VKLR_STRONG_ROOM_MIN or more is made, uploadable images outside the working set go until its size is free
