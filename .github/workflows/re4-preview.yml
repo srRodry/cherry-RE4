@@ -1,21 +1,21 @@
 # Builds the isolated Android RE4 preview with the real on-device packer.
 # The fork must have Actions enabled. The existing installation's signing key is not used.
-name: RE4 Android preview 353
+name: RE4 Android preview 353 (Linux build)
 on:
   push:
-    branches: [research/re4-1.2.1-preview]
+    branches: [ci/re4-preview-linux]
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: re4-preview-353
+  group: re4-preview-353-linux
   cancel-in-progress: false
 
 jobs:
   apk:
-    runs-on: macos-15
+    runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -44,7 +44,8 @@ jobs:
           python3 -m venv "$RUNNER_TEMP/re4-python"
           "$RUNNER_TEMP/re4-python/bin/python" -m pip install 'fonttools==4.61.1'
           echo "$RUNNER_TEMP/re4-python/bin" >> "$GITHUB_PATH"
-          command -v ninja >/dev/null || brew install ninja
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends zsh ninja-build
       - name: CPU regression tests
         shell: bash
         run: |
@@ -86,27 +87,3 @@ jobs:
           name: Cherry-RE4-1.2.1-preview-353
           path: release/*
           if-no-files-found: error
-
-  publish:
-    needs: apk
-    if: github.repository == 'srRodry/cherry-RE4' && github.ref == 'refs/heads/research/re4-1.2.1-preview'
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0
-        with:
-          name: Cherry-RE4-1.2.1-preview-353
-          path: release
-      - name: Publish verified preview assets
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          cd release
-          sha256sum -c SHA256SUMS.txt
-          gh release create v1.2.1-re4-preview --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
-            --prerelease --title "Cherry RE4 1.2.1 Preview (353)" \
-            --notes "Experimental APK with RE4 as its only Switch 2 profile (the bundled Switch 1 engine is retained), installable beside Cherry Native (different package and debug signer). No game data is included. Changes: Strong memory pressure, prewarm threshold, virtual buffer range handling. CPU regression suite and APK signature checked in CI; GPU/gameplay, unaligned sparse granules, audio and decoder behavior still need phone validation. Do not uninstall the existing app; keep your saves." \
-            Cherry-RE4-1.2.1-preview-353.apk SHA256SUMS.txt
