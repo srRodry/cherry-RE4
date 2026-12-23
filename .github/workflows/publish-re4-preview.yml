@@ -1,0 +1,40 @@
+name: Publish the verified Cherry RE4 Preview 353
+on:
+  push:
+    branches: [ci/re4-preview-publish]
+
+permissions:
+  actions: read
+  contents: write
+
+jobs:
+  publish:
+    if: github.repository == 'srRodry/cherry-RE4'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0
+        with:
+          name: Cherry-RE4-1.2.1-preview-353
+          path: release
+          run-id: 51210216509
+          github-token: ${{ github.token }}
+      - name: Publish the signed APK and checksum from the successful Linux build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          cd release
+          sha256sum -c SHA256SUMS.txt
+          test -s Cherry-RE4-1.2.1-preview-353.apk
+          cat > notes.md <<'NOTES'
+          Preview experimental 1.2.1 (build 353) para Android ARM64. O pacote tem identidade própria e pode ser instalado ao lado do Cherry Native.
+
+          - O modo Forte de economia de RAM monitora a pressão de memória mesmo com um limite manual de texturas.
+          - O pré-aquecimento preserva shaders necessários com históricos curtos.
+          - A camada Vulkan corrige a busca por intervalos contíguos em buffers virtuais.
+
+          A assinatura, a versão e o SHA-256 foram verificados no CI. A estabilidade em jogo e os casos de buffers esparsos com granularidade de 64 KiB ainda exigem testes em aparelho.
+          NOTES
+          gh release create v1.2.1-re4-preview Cherry-RE4-1.2.1-preview-353.apk SHA256SUMS.txt \
+            --repo "$GITHUB_REPOSITORY" --target 9ba3b4e1098c53545500c6c6207dab9043ca7dea \
+            --prerelease --title "Cherry RE4 1.2.1 Preview (353)" --notes-file notes.md
