@@ -473,7 +473,13 @@ def nxPeanutsJvm = tasks.register('peanutsJvmTest', Exec) {   // 296: the Peanut
     environment('JAVA_HOME', System.getProperty('java.home'))
     commandLine(org.gradle.internal.os.OperatingSystem.current().isWindows() ? 'python' : 'python3', file('../../scripts/peanuts_jvm_tests.py').absolutePath, jar.absolutePath)
 }
-tasks.named('preBuild') { dependsOn nxPrefsSplitTest, nxSettingsSplitTest, nxStringsPtTest, nxUiStrings, nxZeldaEnv, nxPeanutsJvm }
+tasks.named('preBuild') {
+    dependsOn nxPrefsSplitTest, nxSettingsSplitTest, nxStringsPtTest, nxUiStrings, nxPeanutsJvm
+    // The RE4 preview ships no Zelda Switch 2 profile. Keep the full reference check in 'check'.
+    if (nxApp != 're4preview' || nxGames != ['0400569027BF4000']) {
+        dependsOn nxZeldaEnv
+    }
+}
 afterEvaluate { tasks.named('check') { dependsOn nxPrefsSplitTest, nxSettingsSplitTest, nxStringsPtTest, nxUiStrings, nxZeldaEnv, nxPeanutsJvm } }
 
 // ./gradlew apk → out/nxnative-android.apk (-PnxPlay=true: nxnative-android-play.apk; -PnxApp=<suffix>: nxnative-android-<suffix>.apk)

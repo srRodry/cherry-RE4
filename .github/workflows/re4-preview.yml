@@ -41,6 +41,9 @@ jobs:
           echo "ANDROID_HOME=$ANDROID_HOME" >> "$GITHUB_ENV"
           echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/28.2.13676358" >> "$GITHUB_ENV"
           echo "$ANDROID_HOME/cmake/3.22.1/bin" >> "$GITHUB_PATH"
+          python3 -m venv "$RUNNER_TEMP/re4-python"
+          "$RUNNER_TEMP/re4-python/bin/python" -m pip install 'fonttools==4.61.1'
+          echo "$RUNNER_TEMP/re4-python/bin" >> "$GITHUB_PATH"
           command -v ninja >/dev/null || brew install ninja
       - name: CPU regression tests
         shell: bash
